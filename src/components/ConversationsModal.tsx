@@ -9,7 +9,11 @@ import {
   TextInput,
   Alert,
   ActivityIndicator,
+  Platform,
 } from 'react-native';
+import { File, Paths } from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Sharing from 'expo-sharing';
 import { Conversation } from '../types';
 import { loadConversations, deleteConversation } from '../storage';
 
@@ -64,6 +68,66 @@ export default function ConversationsModal({
     ]);
   }
 
+  async function handleExport(conversation: Conversation) {
+    const transcript = conversation.messages
+      .map((message) => `### ${message.role === 'user' ? 'User' : 'Claude'}\n\n${message.content}`)
+      .join('\n\n');
+    const systemPrompt = conversation.system
+      ? `\n\n## System prompt\n\n${conversation.system}`
+      : '';
+    const content = [
+      `# ${conversation.name}`,
+      '',
+      `- Model: ${conversation.model}`,
+      `- Max tokens: ${conversation.maxTokens}`,
+      `- Temperature: ${conversation.temperature}`,
+      systemPrompt,
+      '',
+      '## Conversation',
+      '',
+      transcript,
+    ].join('\n');
+
+    try {
+      const fileName = `${conversation.name
+        .trim()
+        .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-')
+        .replace(/\s+/g, ' ')}.md`;
+
+      if (Platform.OS === 'android') {
+        const permission =
+          await FileSystem.StorageAccessFramework.requestDirectoryPermissionsAsync();
+        if (!permission.granted) {
+          return;
+        }
+
+        const fileUri = await FileSystem.StorageAccessFramework.createFileAsync(
+          permission.directoryUri,
+          fileName,
+          'text/markdown'
+        );
+        await FileSystem.writeAsStringAsync(fileUri, content, { encoding: 'utf8' });
+        Alert.alert('Export complete', `Saved "${fileName}".`);
+        return;
+      }
+
+      const file = new File(Paths.cache, fileName);
+      file.create({ overwrite: true });
+      file.write(content);
+      if (!(await Sharing.isAvailableAsync())) {
+        throw new Error('File sharing is not available on this device.');
+      }
+      await Sharing.shareAsync(file.uri, {
+        UTI: 'net.daringfireball.markdown',
+        mimeType: 'text/markdown',
+        dialogTitle: `Export ${conversation.name}`,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unable to save this conversation.';
+      Alert.alert('Export failed', message);
+    }
+  }
+
   function formatDate(timestamp: number): string {
     const date = new Date(timestamp);
     const today = new Date();
@@ -100,29 +164,44 @@ export default function ConversationsModal({
         ) : (
           <ScrollView style={styles.list} contentContainerStyle={styles.listContent}>
             {conversations.map((conversation) => (
-              <Pressable
+              <View
                 key={conversation.id}
                 style={styles.conversationItem}
-                onPress={() => {
-                  onSelect(conversation);
-                  onClose();
-                }}
               >
-                <View style={styles.conversationInfo}>
+                <Pressable
+                  style={styles.conversationInfo}
+                  onPress={() => {
+                    onSelect(conversation);
+                    onClose();
+                  }}
+                >
                   <Text style={styles.conversationName}>{conversation.name}</Text>
                   <Text style={styles.conversationMeta}>
-                    {conversation.model} · {conversation.messages.length} messages ·{' '}
+                    {conversation.model} · {conversation.messages.length}{' '}
+                    {conversation.messages.length === 1 ? 'message' : 'messages'} ·{' '}
                     {formatDate(conversation.updatedAt)}
                   </Text>
-                </View>
-                <Pressable
-                  style={styles.deleteButton}
-                  onPress={() => handleDelete(conversation.id, conversation.name)}
-                  hitSlop={8}
-                >
-                  <Text style={styles.deleteButtonText}>🗑</Text>
                 </Pressable>
-              </Pressable>
+                <View style={styles.actions}>
+                  <Pressable
+                    style={styles.exportButton}
+                    onPress={() => handleExport(conversation)}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Export ${conversation.name}`}
+                  >
+                    <Text style={styles.exportButtonText}>Export</Text>
+                  </Pressable>
+                  <Pressable
+                    style={styles.deleteButton}
+                    onPress={() => handleDelete(conversation.id, conversation.name)}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Delete ${conversation.name}`}
+                  >
+                    <Text style={styles.deleteButtonText}>🗑</Text>
+                  </Pressable>
+                </View>
+              </View>
             ))}
           </ScrollView>
         )}
@@ -184,6 +263,11 @@ const styles = StyleSheet.create({
   conversationInfo: {
     flex: 1,
   },
+  actions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginLeft: 8,
+  },
   conversationName: {
     fontSize: 16,
     fontWeight: '500',
@@ -196,7 +280,15 @@ const styles = StyleSheet.create({
   },
   deleteButton: {
     padding: 8,
-    marginLeft: 8,
+  },
+  exportButton: {
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+  },
+  exportButtonText: {
+    color: '#0891b2',
+    fontSize: 13,
+    fontWeight: '600',
   },
   deleteButtonText: {
     fontSize: 18,

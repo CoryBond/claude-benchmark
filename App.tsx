@@ -271,7 +271,7 @@ export default function App() {
             ))}
 
             <Pressable style={styles.addButton} onPress={addMessage}>
-              <Text style={styles.addButtonText}>+ Add mess2age</Text>
+              <Text style={styles.addButtonText}>+ Add message</Text>
             </Pressable>
 
             {error && (

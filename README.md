@@ -17,7 +17,8 @@ directly — there's no backend server in between.
   free-text, so new model strings work without an app update)
 - API key stored via Android Keystore / iOS Keychain (`expo-secure-store`) —
   never hardcoded, never sent anywhere but Anthropic's API
-- Save/load named conversations on-device (`AsyncStorage`)
+- Save/load named conversations on-device (`AsyncStorage`), and export chats
+  as Markdown files (choose a folder on Android; use the Files share option on iOS)
 - No account, no backend, no analytics — it's a thin client over the API
 
 ## Prerequisites (once per machine)
